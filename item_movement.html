@@ -49,6 +49,7 @@
   .opening-row { background: #fef3c7 !important; font-weight: bold; }
   .transfer-out { background: #fef2f2 !important; }
   .transfer-in { background: #f0fdf4 !important; }
+  .debit-row { background: #fff7ed !important; }
   
   .summary-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px; }
   .card { padding: 15px; border-radius: 8px; color: white; }
@@ -126,7 +127,7 @@ var allItemsList=[], allLocationsList=[];
 var allPurchaseInvoices=[], allSalesInvoices=[], allGoodsReceipts=[], allDeliveryNotes=[];
 var allDebitNotes=[], allCreditNotes=[], allInventoryTransfers=[], allWriteOffs=[];
 var allProductionOrders=[], allStartingBalances=[];
-var openingBalancesMap = {}; // {itemKey|locationKey: qty}
+var openingBalancesMap = {};
 var logs=[], dataLoaded=false;
 
 function log(m){var l='['+new Date().toLocaleTimeString('en-US')+'] '+m;logs.push(l);console.log(l);var d=document.getElementById('debug');if(d){d.textContent=logs.slice(-60).join('\n');d.scrollTop=d.scrollHeight;}}
@@ -160,7 +161,6 @@ function loadAllData(){
     populateItemSelect('');
     log('✅ أصناف: ' + allItemsList.length);
     
-    // ✅ الـ Endpoint الصحيح للمخازن
     setStatus('🔄 المخازن...','loading');
     return apiRequest('custom-inventory-location-batch?pageSize=500').catch(function(){return{items:[]};});
   })
@@ -168,7 +168,7 @@ function loadAllData(){
     locationsMap = {};
     allLocationsList = [];
     (d.items||[]).forEach(function(loc){
-      if(loc.item.inactive) return;  // ✅ استبعاد المخازن المعطلة
+      if(loc.item.inactive) return;
       var label = (loc.item.code ? loc.item.code + ' - ' : '') + (loc.item.name || 'بدون اسم');
       locationsMap[loc.key] = label;
       allLocationsList.push([loc.key, label]);
@@ -185,7 +185,6 @@ function loadAllData(){
     });
     log('✅ مخازن: ' + allLocationsList.length);
     
-    // ✅ الأرصدة الافتتاحية
     setStatus('🔄 الأرصدة الافتتاحية...','loading');
     return apiRequest('inventory-item-starting-balance-batch?pageSize=10000').catch(function(){return{items:[]};});
   })
@@ -200,7 +199,6 @@ function loadAllData(){
           var key = itemKey + '|' + line.inventoryLocation;
           openingBalancesMap[key] = (openingBalancesMap[key] || 0) + (line.qtyOnHand || 0);
         } else {
-          // إذا لم يكن هناك مخزن محدد، نخزنه بمفتاح خاص
           var key = itemKey + '|__no_location__';
           openingBalancesMap[key] = (openingBalancesMap[key] || 0) + (line.qtyOnHand || 0);
         }
@@ -325,7 +323,7 @@ function buildReport(){
   
   log('═ بناء التقرير | تجنب الازدواج: ' + avoidDouble);
   
-  // ✅ بناء خريطة "أوامر البيع التي لها سند تسليم"
+  // بناء خريطة "أوامر البيع التي لها سند تسليم"
   var salesOrdersWithDelivery = {};
   allDeliveryNotes.forEach(function(dn){
     if(dn.item.salesOrder){
@@ -336,14 +334,15 @@ function buildReport(){
   
   var movements = [];
   var ignoredSales = 0;
+  var debitNotesCount = 0;
+  var debitNotesProcessed = 0;
   
-  // ✅ 1) الرصيد الافتتاحي من إعدادات الصنف
+  // 1) الرصيد الافتتاحي من إعدادات الصنف
   var startingBalance = 0;
   if(locationKey){
     var key = itemKey + '|' + locationKey;
     startingBalance = openingBalancesMap[key] || 0;
   } else {
-    // كل المخازن: نجمع كل الأرصدة الافتتاحية لهذا الصنف
     for(var k in openingBalancesMap){
       var parts = k.split('|');
       if(parts[0] === itemKey){
@@ -386,7 +385,6 @@ function buildReport(){
     var customerName = v.item.customer ? (customersMap[v.item.customer] || '-') : '-';
     var docLocation = v.item.salesInventoryLocation || v.item.inventoryLocation || null;
     
-    // ✅ التحقق من الربط عبر أمر البيع
     var isLinkedToDelivery = false;
     if(avoidDouble && v.item.salesOrder && salesOrdersWithDelivery[v.item.salesOrder]){
       isLinkedToDelivery = true;
@@ -401,7 +399,7 @@ function buildReport(){
       
       if(isLinkedToDelivery){
         ignoredSales += qty;
-        return; // لا نضيفها للحركات (سند التسليم سيتولاها)
+        return;
       }
       
       movements.push({
@@ -447,7 +445,7 @@ function buildReport(){
     });
   });
   
-  // 5) سندات التسليم = منصرف ✅
+  // 5) سندات التسليم = منصرف
   allDeliveryNotes.forEach(function(dn){
     var customerName = dn.item.customer ? (customersMap[dn.item.customer] || '-') : '-';
     var docLocation = dn.item.inventoryLocation || null;
@@ -474,25 +472,75 @@ function buildReport(){
     });
   });
   
-  // 6) إشعار مدين (مرتجع مشتريات) = منصرف
+  // ✅ 6) الإشعارات المدينة = منصرف
+  // محدّث: يدعم الإشعارات على العميل والمورد
   allDebitNotes.forEach(function(d){
-    var supplierName = d.item.supplier ? (suppliersMap[d.item.supplier] || '-') : '-';
-    var docLocation = d.item.inventoryLocation || null;
+    var hasOurItem = (d.item.lines || []).some(function(l){ return l.item === itemKey; });
+    if(!hasOurItem) return;
+    
+    debitNotesCount++;
+    
+    // ✅ التحقق من حقول المخزن المتعددة
+var docLocation = d.item.inventoryLocation 
+                  || d.item.purchaseInventoryLocation 
+                  || d.item.salesInventoryLocation 
+                  || null;
+
+// تسجيل تفصيلي
+log('🔍 إشعار مدين #' + (d.item.reference || '?') + 
+    ' | inventoryLocation: ' + (d.item.inventoryLocation || 'فارغ') +
+    ' | purchaseInventoryLocation: ' + (d.item.purchaseInventoryLocation || 'فارغ') +
+    ' | salesInventoryLocation: ' + (d.item.salesInventoryLocation || 'فارغ'));
+    
+    // ✅ تحديد الجهة (مورد أو عميل)
+    var partyName = '-';
+    var partyIcon = '🏭';
+    if(d.item.supplier){
+      partyName = suppliersMap[d.item.supplier] || 'مورد';
+      partyIcon = '🏭';
+    } else if(d.item.customer){
+      partyName = customersMap[d.item.customer] || 'عميل';
+      partyIcon = '👤';
+    }
+    
+    // ✅ نوع الإشعار حسب الجهة
+    var typeName = d.item.supplier ? 'إشعار مدين (مرتجع شراء)' : 'إشعار مدين (رد للعميل)';
     
     (d.item.lines || []).forEach(function(l){
       if(l.item !== itemKey) return;
-      var qty = Math.abs(l.qty || 0);
-      if(qty === 0) return;
-      if(locationKey && docLocation !== locationKey) return;
+      
+      // ✅ معالجة الكمية بدقة - قد تكون موجبة أو سالبة
+      var qty = l.qty;
+      if(qty == null || qty === 0){
+        log('⚠️ إشعار مدين #' + (d.item.reference || '?') + ' - كمية فارغة');
+        return;
+      }
+      
+      var absQty = Math.abs(qty);
+      
+      // ✅ فلتر المخزن
+      if(locationKey && docLocation !== locationKey){
+        log('⛔ إشعار مدين #' + (d.item.reference || '?') + ' - مخزن مختلف');
+        return;
+      }
+      
+      // ✅ فلتر التاريخ
+      var docDate = (d.item.issueDate || d.item.date || '').split('T')[0];
+      if(!docDate){
+        log('⚠️ إشعار مدين #' + (d.item.reference || '?') + ' - بدون تاريخ');
+      }
+      
+      debitNotesProcessed++;
+      log('✅ إشعار مدين #' + (d.item.reference || '?') + ' | ' + partyName + ' | كمية: ' + absQty);
       
       movements.push({
-        date: (d.item.issueDate || '').split('T')[0],
-        type: 'إشعار مدين (مرتجع شراء)',
+        date: docDate,
+        type: typeName,
         typeClass: 'type-dn',
         ref: d.item.reference || '-',
-        party: '🏭 ' + supplierName,
+        party: partyIcon + ' ' + partyName,
         qtyIn: 0,
-        qtyOut: qty,
+        qtyOut: absQty,
         location: docLocation,
         locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
         desc: l.lineDescription || d.item.description || '',
@@ -501,24 +549,41 @@ function buildReport(){
     });
   });
   
+  log('═ إشعارات مدينة: ' + debitNotesCount + ' فيها هذا الصنف، ' + debitNotesProcessed + ' تم معالجتها');
+  
   // 7) إشعار دائن (مرتجع مبيعات) = وارد
   allCreditNotes.forEach(function(cn){
-    var customerName = cn.item.customer ? (customersMap[cn.item.customer] || '-') : '-';
+    var hasOurItem = (cn.item.lines || []).some(function(l){ return l.item === itemKey; });
+    if(!hasOurItem) return;
+    
     var docLocation = cn.item.inventoryLocation || null;
+    
+    var partyName = '-';
+    var partyIcon = '👤';
+    if(cn.item.customer){
+      partyName = customersMap[cn.item.customer] || 'عميل';
+      partyIcon = '👤';
+    } else if(cn.item.supplier){
+      partyName = suppliersMap[cn.item.supplier] || 'مورد';
+      partyIcon = '🏭';
+    }
+    
+    var typeName = cn.item.customer ? 'إشعار دائن (مرتجع بيع)' : 'إشعار دائن (من مورد)';
     
     (cn.item.lines || []).forEach(function(l){
       if(l.item !== itemKey) return;
-      var qty = Math.abs(l.qty || 0);
-      if(qty === 0) return;
+      var qty = l.qty;
+      if(qty == null || qty === 0) return;
+      var absQty = Math.abs(qty);
       if(locationKey && docLocation !== locationKey) return;
       
       movements.push({
-        date: (cn.item.issueDate || '').split('T')[0],
-        type: 'إشعار دائن (مرتجع بيع)',
+        date: (cn.item.issueDate || cn.item.date || '').split('T')[0],
+        type: typeName,
         typeClass: 'type-cn',
         ref: cn.item.reference || '-',
-        party: '👤 ' + customerName,
-        qtyIn: qty,
+        party: partyIcon + ' ' + partyName,
+        qtyIn: absQty,
         qtyOut: 0,
         location: docLocation,
         locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
@@ -528,7 +593,7 @@ function buildReport(){
     });
   });
   
-  // 8) تحويلات المخازن (المصدر: inventoryLocation، الوجهة: toInventoryLocation)
+  // 8) تحويلات المخازن
   allInventoryTransfers.forEach(function(t){
     var fromLoc = locationsMap[t.item.inventoryLocation] || 'مخزن';
     var toLoc = locationsMap[t.item.toInventoryLocation] || 'مخزن';
@@ -537,7 +602,6 @@ function buildReport(){
       var qty = Math.abs(l.qty || 0);
       if(qty === 0) return;
       
-      // الصرف من المخزن المصدر
       if(!locationKey || t.item.inventoryLocation === locationKey){
         movements.push({
           date: (t.item.date || '').split('T')[0],
@@ -554,7 +618,6 @@ function buildReport(){
         });
       }
       
-      // الاستلام في المخزن الوجهة
       if(!locationKey || t.item.toInventoryLocation === locationKey){
         movements.push({
           date: (t.item.date || '').split('T')[0],
@@ -573,7 +636,7 @@ function buildReport(){
     });
   });
   
-  // 9) شطب المخزون = منصرف (items[].inventoryItem)
+  // 9) شطب المخزون
   allWriteOffs.forEach(function(w){
     var docLocation = w.item.inventoryLocation || null;
     
@@ -606,7 +669,6 @@ function buildReport(){
     var prodLocation = p.item.inventoryLocation || null;
     if(locationKey && prodLocation !== locationKey) return;
     
-    // المنتج التام = وارد
     if(p.item.finishedInventoryItem === itemKey){
       var qty = Math.abs(p.item.qty || 0);
       if(qty > 0){
@@ -626,7 +688,6 @@ function buildReport(){
       }
     }
     
-    // المكونات المستخدمة = منصرف (billOfMaterials[].billOfMaterials هو UUID للصنف)
     (p.item.billOfMaterials || []).forEach(function(b){
       if(b.billOfMaterials !== itemKey) return;
       var qty = Math.abs(b.qty || 0);
@@ -676,7 +737,6 @@ function renderReport(movements, itemKey, locationKey, dFrom, dTo, startingBalan
   info += '</div>';
   document.getElementById('itemInfo').innerHTML = info;
   
-  // ✅ حساب الرصيد الافتتاحي = (الرصيد من إعدادات الصنف) + (الحركات قبل تاريخ البداية)
   var ob = startingBalance;
   var inPeriod = [];
   var totalIn = 0, totalOut = 0;
@@ -702,16 +762,9 @@ function renderReport(movements, itemKey, locationKey, dFrom, dTo, startingBalan
     '<div class="card card-balance"><div class="card-label">💼 الرصيد النهائي</div><div class="card-value">' + fmtQty(finalBalance) + '</div></div>';
   
   window.lastReportData = {
-    itemName: itemName,
-    itemUnit: unitName,
-    locationName: locationName,
-    dFrom: dFrom,
-    dTo: dTo,
-    openingBalance: ob,
-    movements: inPeriod,
-    totalIn: totalIn,
-    totalOut: totalOut,
-    finalBalance: finalBalance
+    itemName: itemName, itemUnit: unitName, locationName: locationName,
+    dFrom: dFrom, dTo: dTo, openingBalance: ob, movements: inPeriod,
+    totalIn: totalIn, totalOut: totalOut, finalBalance: finalBalance
   };
   
   var h = '<table id="reportTable"><thead><tr>';
@@ -719,7 +772,6 @@ function renderReport(movements, itemKey, locationKey, dFrom, dTo, startingBalan
   if(!locationKey) h += '<th>المخزن</th>';
   h += '<th>وارد</th><th>منصرف</th><th>الرصيد</th></tr></thead><tbody>';
   
-  // ✅ صف الرصيد الافتتاحي يظهر دائمًا إذا كان > 0 (حتى لو لم يحدد المستخدم تاريخ بداية)
   if(ob !== 0){
     h += '<tr class="opening-row"><td>-</td><td>' + (dFrom || '-') + '</td><td colspan="' + (locationKey?3:4) + '">📥 رصيد افتتاحي</td>';
     h += '<td class="num">' + (ob>0?fmtQty(ob):'-') + '</td>';
@@ -737,6 +789,7 @@ function renderReport(movements, itemKey, locationKey, dFrom, dTo, startingBalan
     var rowClass = '';
     if(m.kind === 'transferOut') rowClass = 'transfer-out';
     if(m.kind === 'transferIn') rowClass = 'transfer-in';
+    if(m.kind === 'debitNote') rowClass = 'debit-row';
     
     h += '<tr class="' + rowClass + '">';
     h += '<td>' + (cnt++) + '</td>';
