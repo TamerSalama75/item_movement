@@ -1,0 +1,967 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تقرير حركة الصنف</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; padding: 20px; background: #f1f5f9; margin: 0; }
+  .wrap { background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+  h2 { color: #0f172a; margin: 0 0 20px; border-bottom: 3px solid #8b5cf6; padding-bottom: 10px; }
+  .filters { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 20px; padding: 15px; background: #faf5ff; border-radius: 8px; align-items: end; }
+  .filter-group { display: flex; flex-direction: column; gap: 5px; }
+  .filter-group label { font-size: 13px; font-weight: 600; color: #475569; }
+  .filter-group input, .filter-group select { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; min-width: 200px; }
+  .filter-group select { min-width: 280px; }
+  .search-box { position: relative; }
+  .clear-search { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); background: #ef4444; color: white; border: none; border-radius: 50%; width: 18px; height: 18px; cursor: pointer; font-size: 11px; line-height: 1; display: none; }
+  .clear-search.show { display: block; }
+  .item-count { font-size: 11px; color: #64748b; margin-top: 3px; }
+  .btn { padding: 10px 20px; background: #0f172a; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }
+  .btn-print { background: #2563eb; }
+  .btn-pdf { background: #dc2626; }
+  .btn-warn { background: #dc2626; }
+  .btn-success { background: #16a34a; }
+  .btn-purple { background: #8b5cf6; }
+  .actions { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
+  .options { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .option-chip { display: inline-flex; gap: 5px; align-items: center; padding: 6px 12px; background: #ecfdf5; border: 1px solid #10b981; border-radius: 6px; font-size: 12px; color: #065f46; cursor: pointer; }
+  .status { padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: 14px; }
+  .status.loading { background: #fef3c7; color: #92400e; }
+  .status.success { background: #d1fae5; color: #065f46; }
+  .status.error { background: #fee2e2; color: #991b1b; }
+  table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }
+  th { background: #8b5cf6; color: white; padding: 10px; text-align: right; font-size: 12px; }
+  td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
+  .num { text-align: left; direction: ltr; font-family: 'Consolas', monospace; }
+  .in { color: #16a34a; font-weight: 600; }
+  .out { color: #dc2626; font-weight: 600; }
+  .balance { font-weight: bold; background: #f8fafc; }
+  .type-pinv { color: #047857; font-weight: bold; }
+  .type-sinv { color: #1d4ed8; font-weight: bold; }
+  .type-gr { color: #059669; font-weight: bold; }
+  .type-dn { color: #d97706; font-weight: bold; }
+  .type-deln { color: #be185d; font-weight: bold; }
+  .type-it { color: #7c3aed; font-weight: bold; }
+  .type-wo { color: #b91c1c; font-weight: bold; }
+  .type-prod { color: #0891b2; font-weight: bold; }
+  .type-cn { color: #ca8a04; font-weight: bold; }
+  .opening-row { background: #fef3c7 !important; font-weight: bold; }
+  .transfer-out { background: #fef2f2 !important; }
+  .transfer-in { background: #f0fdf4 !important; }
+  
+  .summary-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px; }
+  .card { padding: 15px; border-radius: 8px; color: white; }
+  .card-in { background: linear-gradient(135deg, #10b981, #047857); }
+  .card-out { background: linear-gradient(135deg, #ef4444, #b91c1c); }
+  .card-balance { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+  .card-opening { background: linear-gradient(135deg, #f59e0b, #b45309); }
+  .card-label { font-size: 12px; opacity: 0.9; }
+  .card-value { font-size: 22px; font-weight: bold; margin-top: 5px; }
+  
+  .item-info { background: #faf5ff; border-right: 4px solid #8b5cf6; padding: 12px 15px; border-radius: 6px; margin-bottom: 15px; font-size: 14px; }
+  .item-info b { color: #6d28d9; font-size: 16px; }
+  .debug { background: #1e293b; color: #4ade80; padding: 10px; border-radius: 6px; font-family: monospace; font-size: 11px; max-height: 200px; overflow: auto; margin-top: 10px; direction: ltr; text-align: left; }
+  
+  @media print {
+    .filters, .actions, .options, .btn, .status, .debug { display: none !important; }
+    body { background: white; padding: 0; }
+    .wrap { box-shadow: none; padding: 0; }
+    th { background: #333 !important; -webkit-print-color-adjust: exact; color: white !important; }
+    .card { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h2>📦 تقرير حركة الصنف التفصيلي</h2>
+  
+  <div class="options">
+    <div class="option-chip">
+      <input type="checkbox" id="avoidDoubleCount" checked>
+      <label for="avoidDoubleCount">🛡️ تجنب الازدواج (الربط عبر أمر البيع)</label>
+    </div>
+  </div>
+  
+  <div class="filters">
+    <div class="filter-group"><label>من تاريخ</label><input type="date" id="dateFrom"></div>
+    <div class="filter-group"><label>إلى تاريخ</label><input type="date" id="dateTo"></div>
+    <div class="filter-group">
+      <label>🔎 بحث عن صنف</label>
+      <div class="search-box">
+        <input type="text" id="itemSearch" placeholder="اكتب جزء من اسم الصنف أو الكود...">
+        <button class="clear-search" id="clearSearch">✕</button>
+      </div>
+      <div class="item-count" id="itemCount"></div>
+    </div>
+    <div class="filter-group">
+      <label>📦 اختر الصنف</label>
+      <select id="itemSelect"><option value="">-- اختر --</option></select>
+    </div>
+    <div class="filter-group">
+      <label>🏪 المخزن</label>
+      <select id="locationSelect">
+        <option value="">📋 كل المخازن</option>
+      </select>
+    </div>
+    <button class="btn btn-purple" id="btnLoad">📊 عرض التقرير</button>
+    <button class="btn btn-warn" id="btnReload">♻️ إعادة التحميل</button>
+  </div>
+  <div id="status" class="status" style="display:none;"></div>
+  <div id="debug" class="debug" style="display:none;"></div>
+  <div class="actions" style="display:none;" id="actionBar">
+    <button class="btn btn-print" id="btnPrint">🖨️ طباعة</button>
+    <button class="btn btn-pdf" id="btnPdf">📄 تصدير PDF</button>
+    <button class="btn btn-success" id="btnExport">📥 تصدير Excel</button>
+    <button class="btn" id="btnDebug">🐛 السجل</button>
+  </div>
+  <div id="itemInfo"></div>
+  <div id="summary" class="summary-cards"></div>
+  <div id="reportContainer"></div>
+</div>
+<script>
+var itemsMap={}, customersMap={}, suppliersMap={}, locationsMap={};
+var allItemsList=[], allLocationsList=[];
+var allPurchaseInvoices=[], allSalesInvoices=[], allGoodsReceipts=[], allDeliveryNotes=[];
+var allDebitNotes=[], allCreditNotes=[], allInventoryTransfers=[], allWriteOffs=[];
+var allProductionOrders=[], allStartingBalances=[];
+var openingBalancesMap = {}; // {itemKey|locationKey: qty}
+var logs=[], dataLoaded=false;
+
+function log(m){var l='['+new Date().toLocaleTimeString('en-US')+'] '+m;logs.push(l);console.log(l);var d=document.getElementById('debug');if(d){d.textContent=logs.slice(-60).join('\n');d.scrollTop=d.scrollHeight;}}
+function fmt(n){return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function fmtQty(n){return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:3});}
+function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function setStatus(m,t){var s=document.getElementById('status');s.textContent=m;s.className='status '+t;s.style.display='block';}
+
+function apiRequest(p,t){return new Promise(function(rs,rj){var rid='r'+Date.now()+'_'+Math.floor(Math.random()*100000);var done=false;var h=function(e){if(done)return;if(e.data&&e.data.requestId===rid){done=true;window.removeEventListener('message',h);clearTimeout(tm);if(e.data.error){rj(e.data.error);}else{rs(e.data.body);}}};var tm=setTimeout(function(){if(done)return;done=true;window.removeEventListener('message',h);rj('timeout');},t||120000);window.addEventListener('message',h);window.parent.postMessage({type:'api-request',method:'GET',path:'/api4/'+p,requestId:rid},'*');});}
+
+function loadAllData(){
+  log('═══ بدء التحميل ═══');
+  setStatus('🔄 الأصناف...','loading');
+  
+  return apiRequest('inventory-item-batch?pageSize=5000')
+  .then(function(d){
+    (d.items||[]).forEach(function(it){
+      itemsMap[it.key]={
+        name: it.item.itemName||'صنف',
+        code: it.item.itemCode||'',
+        unit: it.item.unitName||''
+      };
+    });
+    allItemsList=[];
+    for(var k in itemsMap) allItemsList.push([k, itemsMap[k]]);
+    allItemsList.sort(function(a,b){
+      var na = (a[1].code ? a[1].code + ' - ' : '') + a[1].name;
+      var nb = (b[1].code ? b[1].code + ' - ' : '') + b[1].name;
+      return na.localeCompare(nb, 'ar');
+    });
+    populateItemSelect('');
+    log('✅ أصناف: ' + allItemsList.length);
+    
+    // ✅ الـ Endpoint الصحيح للمخازن
+    setStatus('🔄 المخازن...','loading');
+    return apiRequest('custom-inventory-location-batch?pageSize=500').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    locationsMap = {};
+    allLocationsList = [];
+    (d.items||[]).forEach(function(loc){
+      if(loc.item.inactive) return;  // ✅ استبعاد المخازن المعطلة
+      var label = (loc.item.code ? loc.item.code + ' - ' : '') + (loc.item.name || 'بدون اسم');
+      locationsMap[loc.key] = label;
+      allLocationsList.push([loc.key, label]);
+    });
+    allLocationsList.sort(function(a,b){return a[1].localeCompare(b[1],'ar');});
+    
+    var sel = document.getElementById('locationSelect');
+    sel.innerHTML = '<option value="">📋 كل المخازن</option>';
+    allLocationsList.forEach(function(l){
+      var opt = document.createElement('option');
+      opt.value = l[0];
+      opt.textContent = '🏪 ' + l[1];
+      sel.appendChild(opt);
+    });
+    log('✅ مخازن: ' + allLocationsList.length);
+    
+    // ✅ الأرصدة الافتتاحية
+    setStatus('🔄 الأرصدة الافتتاحية...','loading');
+    return apiRequest('inventory-item-starting-balance-batch?pageSize=10000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allStartingBalances = d.items || [];
+    openingBalancesMap = {};
+    allStartingBalances.forEach(function(sb){
+      var itemKey = sb.item.inventoryItem;
+      var lines = sb.item.qtyOnHandLines || [];
+      lines.forEach(function(line){
+        if(line.inventoryLocation){
+          var key = itemKey + '|' + line.inventoryLocation;
+          openingBalancesMap[key] = (openingBalancesMap[key] || 0) + (line.qtyOnHand || 0);
+        } else {
+          // إذا لم يكن هناك مخزن محدد، نخزنه بمفتاح خاص
+          var key = itemKey + '|__no_location__';
+          openingBalancesMap[key] = (openingBalancesMap[key] || 0) + (line.qtyOnHand || 0);
+        }
+      });
+    });
+    log('✅ أرصدة افتتاحية: ' + Object.keys(openingBalancesMap).length);
+    
+    setStatus('🔄 العملاء...','loading');
+    return apiRequest('customer-batch?pageSize=5000');
+  })
+  .then(function(d){
+    (d.items||[]).forEach(function(c){customersMap[c.key]=c.item.name||'-';});
+    setStatus('🔄 الموردين...','loading');
+    return apiRequest('supplier-batch?pageSize=5000');
+  })
+  .then(function(d){
+    (d.items||[]).forEach(function(c){suppliersMap[c.key]=c.item.name||'-';});
+    setStatus('🔄 فواتير الشراء...','loading');
+    return apiRequest('purchase-invoice-batch?pageSize=10000');
+  })
+  .then(function(d){
+    allPurchaseInvoices = d.items || [];
+    log('✅ فواتير شراء: '+allPurchaseInvoices.length);
+    setStatus('🔄 فواتير البيع...','loading');
+    return apiRequest('sales-invoice-batch?pageSize=10000');
+  })
+  .then(function(d){
+    allSalesInvoices = d.items || [];
+    log('✅ فواتير بيع: '+allSalesInvoices.length);
+    setStatus('🔄 إيصالات الاستلام...','loading');
+    return apiRequest('goods-receipt-batch?pageSize=10000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allGoodsReceipts = d.items || [];
+    log('✅ إيصالات استلام: '+allGoodsReceipts.length);
+    setStatus('🔄 سندات التسليم...','loading');
+    return apiRequest('delivery-note-batch?pageSize=10000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allDeliveryNotes = d.items || [];
+    log('✅ سندات تسليم: '+allDeliveryNotes.length);
+    setStatus('🔄 الإشعارات المدينة...','loading');
+    return apiRequest('debit-note-batch?pageSize=5000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allDebitNotes = d.items || [];
+    log('✅ إشعارات مدينة: '+allDebitNotes.length);
+    setStatus('🔄 الإشعارات الدائنة...','loading');
+    return apiRequest('credit-note-batch?pageSize=5000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allCreditNotes = d.items || [];
+    log('✅ إشعارات دائنة: '+allCreditNotes.length);
+    setStatus('🔄 تحويلات المخازن...','loading');
+    return apiRequest('inventory-transfer-batch?pageSize=5000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allInventoryTransfers = d.items || [];
+    log('✅ تحويلات: '+allInventoryTransfers.length);
+    setStatus('🔄 شطب المخزون...','loading');
+    return apiRequest('inventory-write-off-batch?pageSize=5000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allWriteOffs = d.items || [];
+    log('✅ شطب مخزون: '+allWriteOffs.length);
+    setStatus('🔄 أوامر الإنتاج...','loading');
+    return apiRequest('production-order-batch?pageSize=5000').catch(function(){return{items:[]};});
+  })
+  .then(function(d){
+    allProductionOrders = d.items || [];
+    log('✅ أوامر إنتاج: '+allProductionOrders.length);
+    dataLoaded = true;
+    setStatus('✅ جاهز - ' + allLocationsList.length + ' مخزن، ' + Object.keys(openingBalancesMap).length + ' رصيد افتتاحي','success');
+    document.getElementById('actionBar').style.display='flex';
+  })
+  .catch(function(err){
+    log('✗ '+err);
+    setStatus('❌ فشل: '+err,'error');
+    document.getElementById('debug').style.display='block';
+  });
+}
+
+function populateItemSelect(s){
+  var sel = document.getElementById('itemSelect');
+  var cv = sel.value;
+  var sr = (s||'').trim().toLowerCase();
+  sel.innerHTML = '<option value="">-- اختر --</option>';
+  var f = sr ? allItemsList.filter(function(e){
+    var fullText = (e[1].code + ' ' + e[1].name).toLowerCase();
+    return fullText.indexOf(sr) !== -1;
+  }) : allItemsList;
+  for(var i=0; i<f.length; i++){
+    var o = document.createElement('option');
+    o.value = f[i][0];
+    o.textContent = (f[i][1].code ? f[i][1].code + ' - ' : '') + f[i][1].name;
+    sel.appendChild(o);
+  }
+  if(cv){
+    for(var j=0; j<f.length; j++){
+      if(f[j][0] === cv){sel.value = cv; break;}
+    }
+  }
+  var ce = document.getElementById('itemCount');
+  if(sr){
+    ce.textContent = '✓ ' + f.length + ' من ' + allItemsList.length;
+    ce.style.color = f.length > 0 ? '#059669' : '#dc2626';
+  } else {
+    ce.textContent = 'إجمالي: ' + allItemsList.length;
+    ce.style.color = '#64748b';
+  }
+}
+
+function buildReport(){
+  var itemKey = document.getElementById('itemSelect').value;
+  var locationKey = document.getElementById('locationSelect').value;
+  var dFrom = document.getElementById('dateFrom').value;
+  var dTo = document.getElementById('dateTo').value;
+  var avoidDouble = document.getElementById('avoidDoubleCount').checked;
+  
+  if(!itemKey){alert('اختر صنف'); return;}
+  if(!dataLoaded){alert('انتظر التحميل'); return;}
+  
+  log('═ بناء التقرير | تجنب الازدواج: ' + avoidDouble);
+  
+  // ✅ بناء خريطة "أوامر البيع التي لها سند تسليم"
+  var salesOrdersWithDelivery = {};
+  allDeliveryNotes.forEach(function(dn){
+    if(dn.item.salesOrder){
+      salesOrdersWithDelivery[dn.item.salesOrder] = true;
+    }
+  });
+  log('═ أوامر بيع لها سندات تسليم: ' + Object.keys(salesOrdersWithDelivery).length);
+  
+  var movements = [];
+  var ignoredSales = 0;
+  
+  // ✅ 1) الرصيد الافتتاحي من إعدادات الصنف
+  var startingBalance = 0;
+  if(locationKey){
+    var key = itemKey + '|' + locationKey;
+    startingBalance = openingBalancesMap[key] || 0;
+  } else {
+    // كل المخازن: نجمع كل الأرصدة الافتتاحية لهذا الصنف
+    for(var k in openingBalancesMap){
+      var parts = k.split('|');
+      if(parts[0] === itemKey){
+        startingBalance += openingBalancesMap[k];
+      }
+    }
+  }
+  log('═ رصيد افتتاحي (من إعدادات الصنف): ' + startingBalance);
+  
+  // 2) فواتير الشراء = وارد
+  allPurchaseInvoices.forEach(function(v){
+    var supplierName = v.item.supplier ? (suppliersMap[v.item.supplier] || '-') : '-';
+    var docLocation = v.item.purchaseInventoryLocation || v.item.inventoryLocation || null;
+    
+    (v.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = l.qty;
+      if(qty == null || qty === 0) qty = 1;
+      qty = Math.abs(qty);
+      if(locationKey && docLocation !== locationKey) return;
+      
+      movements.push({
+        date: (v.item.issueDate || '').split('T')[0],
+        type: 'فاتورة شراء',
+        typeClass: 'type-pinv',
+        ref: v.item.reference || '-',
+        party: '🏭 ' + supplierName,
+        qtyIn: qty,
+        qtyOut: 0,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || v.item.description || '',
+        kind: 'purchase'
+      });
+    });
+  });
+  
+  // 3) فواتير البيع = منصرف (مع منع الازدواج عبر أمر البيع)
+  allSalesInvoices.forEach(function(v){
+    var customerName = v.item.customer ? (customersMap[v.item.customer] || '-') : '-';
+    var docLocation = v.item.salesInventoryLocation || v.item.inventoryLocation || null;
+    
+    // ✅ التحقق من الربط عبر أمر البيع
+    var isLinkedToDelivery = false;
+    if(avoidDouble && v.item.salesOrder && salesOrdersWithDelivery[v.item.salesOrder]){
+      isLinkedToDelivery = true;
+    }
+    
+    (v.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = l.qty;
+      if(qty == null || qty === 0) qty = 1;
+      qty = Math.abs(qty);
+      if(locationKey && docLocation !== locationKey) return;
+      
+      if(isLinkedToDelivery){
+        ignoredSales += qty;
+        return; // لا نضيفها للحركات (سند التسليم سيتولاها)
+      }
+      
+      movements.push({
+        date: (v.item.issueDate || '').split('T')[0],
+        type: 'فاتورة بيع',
+        typeClass: 'type-sinv',
+        ref: v.item.reference || '-',
+        party: '👤 ' + customerName,
+        qtyIn: 0,
+        qtyOut: qty,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || v.item.description || '',
+        kind: 'sale'
+      });
+    });
+  });
+  
+  // 4) إيصالات استلام البضاعة = وارد
+  allGoodsReceipts.forEach(function(g){
+    var supplierName = g.item.supplier ? (suppliersMap[g.item.supplier] || '-') : '-';
+    var docLocation = g.item.inventoryLocation || null;
+    
+    (g.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = Math.abs(l.qty || 0);
+      if(qty === 0) return;
+      if(locationKey && docLocation !== locationKey) return;
+      
+      movements.push({
+        date: (g.item.date || '').split('T')[0],
+        type: 'إيصال استلام بضاعة',
+        typeClass: 'type-gr',
+        ref: g.item.reference || '-',
+        party: '🏭 ' + supplierName,
+        qtyIn: qty,
+        qtyOut: 0,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || g.item.description || '',
+        kind: 'goodsReceipt'
+      });
+    });
+  });
+  
+  // 5) سندات التسليم = منصرف ✅
+  allDeliveryNotes.forEach(function(dn){
+    var customerName = dn.item.customer ? (customersMap[dn.item.customer] || '-') : '-';
+    var docLocation = dn.item.inventoryLocation || null;
+    
+    (dn.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = Math.abs(l.qty || 0);
+      if(qty === 0) return;
+      if(locationKey && docLocation !== locationKey) return;
+      
+      movements.push({
+        date: (dn.item.deliveryDate || dn.item.date || '').split('T')[0],
+        type: 'سند تسليم',
+        typeClass: 'type-deln',
+        ref: dn.item.reference || '-',
+        party: '👤 ' + customerName,
+        qtyIn: 0,
+        qtyOut: qty,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || dn.item.description || '',
+        kind: 'deliveryNote'
+      });
+    });
+  });
+  
+  // 6) إشعار مدين (مرتجع مشتريات) = منصرف
+  allDebitNotes.forEach(function(d){
+    var supplierName = d.item.supplier ? (suppliersMap[d.item.supplier] || '-') : '-';
+    var docLocation = d.item.inventoryLocation || null;
+    
+    (d.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = Math.abs(l.qty || 0);
+      if(qty === 0) return;
+      if(locationKey && docLocation !== locationKey) return;
+      
+      movements.push({
+        date: (d.item.issueDate || '').split('T')[0],
+        type: 'إشعار مدين (مرتجع شراء)',
+        typeClass: 'type-dn',
+        ref: d.item.reference || '-',
+        party: '🏭 ' + supplierName,
+        qtyIn: 0,
+        qtyOut: qty,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || d.item.description || '',
+        kind: 'debitNote'
+      });
+    });
+  });
+  
+  // 7) إشعار دائن (مرتجع مبيعات) = وارد
+  allCreditNotes.forEach(function(cn){
+    var customerName = cn.item.customer ? (customersMap[cn.item.customer] || '-') : '-';
+    var docLocation = cn.item.inventoryLocation || null;
+    
+    (cn.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = Math.abs(l.qty || 0);
+      if(qty === 0) return;
+      if(locationKey && docLocation !== locationKey) return;
+      
+      movements.push({
+        date: (cn.item.issueDate || '').split('T')[0],
+        type: 'إشعار دائن (مرتجع بيع)',
+        typeClass: 'type-cn',
+        ref: cn.item.reference || '-',
+        party: '👤 ' + customerName,
+        qtyIn: qty,
+        qtyOut: 0,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || cn.item.description || '',
+        kind: 'creditNote'
+      });
+    });
+  });
+  
+  // 8) تحويلات المخازن (المصدر: inventoryLocation، الوجهة: toInventoryLocation)
+  allInventoryTransfers.forEach(function(t){
+    var fromLoc = locationsMap[t.item.inventoryLocation] || 'مخزن';
+    var toLoc = locationsMap[t.item.toInventoryLocation] || 'مخزن';
+    (t.item.lines || []).forEach(function(l){
+      if(l.item !== itemKey) return;
+      var qty = Math.abs(l.qty || 0);
+      if(qty === 0) return;
+      
+      // الصرف من المخزن المصدر
+      if(!locationKey || t.item.inventoryLocation === locationKey){
+        movements.push({
+          date: (t.item.date || '').split('T')[0],
+          type: 'تحويل مخزني (صادر)',
+          typeClass: 'type-it',
+          ref: t.item.reference || '-',
+          party: '🔄 إلى: ' + toLoc,
+          qtyIn: 0,
+          qtyOut: qty,
+          location: t.item.inventoryLocation,
+          locationName: fromLoc,
+          desc: l.lineDescription || t.item.description || '',
+          kind: 'transferOut'
+        });
+      }
+      
+      // الاستلام في المخزن الوجهة
+      if(!locationKey || t.item.toInventoryLocation === locationKey){
+        movements.push({
+          date: (t.item.date || '').split('T')[0],
+          type: 'تحويل مخزني (وارد)',
+          typeClass: 'type-it',
+          ref: t.item.reference || '-',
+          party: '🔄 من: ' + fromLoc,
+          qtyIn: qty,
+          qtyOut: 0,
+          location: t.item.toInventoryLocation,
+          locationName: toLoc,
+          desc: l.lineDescription || t.item.description || '',
+          kind: 'transferIn'
+        });
+      }
+    });
+  });
+  
+  // 9) شطب المخزون = منصرف (items[].inventoryItem)
+  allWriteOffs.forEach(function(w){
+    var docLocation = w.item.inventoryLocation || null;
+    
+    (w.item.items || []).forEach(function(l){
+      if(l.inventoryItem !== itemKey) return;
+      var qty = Math.abs(l.qty || 0);
+      if(qty === 0) return;
+      if(locationKey && docLocation !== locationKey) return;
+      
+      movements.push({
+        date: (w.item.date || '').split('T')[0],
+        type: 'شطب مخزون',
+        typeClass: 'type-wo',
+        ref: w.item.reference || '-',
+        party: '🗑️ شطب',
+        qtyIn: 0,
+        qtyOut: qty,
+        location: docLocation,
+        locationName: locationsMap[docLocation] || (docLocation ? 'مخزن' : 'بدون مخزن'),
+        desc: l.lineDescription || w.item.description || '',
+        kind: 'writeOff'
+      });
+    });
+  });
+  
+  // 10) أوامر الإنتاج
+  allProductionOrders.forEach(function(p){
+    var refNum = p.item.reference || '-';
+    var dateVal = (p.item.date || '').split('T')[0];
+    var prodLocation = p.item.inventoryLocation || null;
+    if(locationKey && prodLocation !== locationKey) return;
+    
+    // المنتج التام = وارد
+    if(p.item.finishedInventoryItem === itemKey){
+      var qty = Math.abs(p.item.qty || 0);
+      if(qty > 0){
+        movements.push({
+          date: dateVal,
+          type: 'إنتاج (منتج تام)',
+          typeClass: 'type-prod',
+          ref: refNum,
+          party: '🏭 أمر إنتاج',
+          qtyIn: qty,
+          qtyOut: 0,
+          location: prodLocation,
+          locationName: locationsMap[prodLocation] || 'بدون مخزن',
+          desc: p.item.description || 'إنتاج منتج تام',
+          kind: 'productionOut'
+        });
+      }
+    }
+    
+    // المكونات المستخدمة = منصرف (billOfMaterials[].billOfMaterials هو UUID للصنف)
+    (p.item.billOfMaterials || []).forEach(function(b){
+      if(b.billOfMaterials !== itemKey) return;
+      var qty = Math.abs(b.qty || 0);
+      if(qty === 0) return;
+      
+      movements.push({
+        date: dateVal,
+        type: 'إنتاج (استهلاك مكون)',
+        typeClass: 'type-prod',
+        ref: refNum,
+        party: '🏭 أمر إنتاج',
+        qtyIn: 0,
+        qtyOut: qty,
+        location: prodLocation,
+        locationName: locationsMap[prodLocation] || 'بدون مخزن',
+        desc: p.item.description || 'استهلاك في الإنتاج',
+        kind: 'productionIn'
+      });
+    });
+  });
+  
+  movements.sort(function(a,b){
+    if(a.date !== b.date) return a.date.localeCompare(b.date);
+    return 0;
+  });
+  
+  log('═ إجمالي الحركات: ' + movements.length);
+  if(ignoredSales > 0) log('ℹ️ كميات بيع تم تجاهلها (مرتبطة بتسليم): ' + ignoredSales);
+  
+  renderReport(movements, itemKey, locationKey, dFrom, dTo, startingBalance, ignoredSales, avoidDouble);
+}
+
+function renderReport(movements, itemKey, locationKey, dFrom, dTo, startingBalance, ignoredSales, avoidDouble){
+  var itemInfo = itemsMap[itemKey];
+  var itemName = itemInfo ? ((itemInfo.code ? itemInfo.code + ' - ' : '') + itemInfo.name) : '-';
+  var unitName = itemInfo ? itemInfo.unit : '';
+  var locationName = locationKey ? (locationsMap[locationKey] || '-') : 'كل المخازن';
+  
+  var info = '<div class="item-info">📦 الصنف: <b>' + escapeHtml(itemName) + '</b>';
+  if(unitName) info += ' <span style="color:#64748b;">(الوحدة: ' + escapeHtml(unitName) + ')</span>';
+  info += ' &nbsp;|&nbsp; 🏪 <b>' + escapeHtml(locationName) + '</b>';
+  if(dFrom || dTo) info += ' &nbsp;|&nbsp; 📅 الفترة: ' + (dFrom||'البداية') + ' إلى ' + (dTo||'اليوم');
+  info += '<br>';
+  info += avoidDouble 
+    ? '🛡️ <span style="color:#16a34a;">منع الازدواج: مفعّل</span>' + (ignoredSales > 0 ? ' (تم تجاهل ' + fmtQty(ignoredSales) + ' من فواتير البيع المرتبطة بسندات تسليم)' : '')
+    : '⚠️ <span style="color:#dc2626;">منع الازدواج: معطّل</span>';
+  info += '</div>';
+  document.getElementById('itemInfo').innerHTML = info;
+  
+  // ✅ حساب الرصيد الافتتاحي = (الرصيد من إعدادات الصنف) + (الحركات قبل تاريخ البداية)
+  var ob = startingBalance;
+  var inPeriod = [];
+  var totalIn = 0, totalOut = 0;
+  
+  movements.forEach(function(m){
+    if(dFrom && m.date < dFrom){
+      ob += (m.qtyIn - m.qtyOut);
+    } else if(dTo && m.date > dTo){
+      // خارج الفترة
+    } else {
+      inPeriod.push(m);
+      totalIn += m.qtyIn;
+      totalOut += m.qtyOut;
+    }
+  });
+  
+  var finalBalance = ob + totalIn - totalOut;
+  
+  document.getElementById('summary').innerHTML = 
+    '<div class="card card-opening"><div class="card-label">📥 الرصيد الافتتاحي</div><div class="card-value">' + fmtQty(ob) + '</div></div>' +
+    '<div class="card card-in"><div class="card-label">⬆️ إجمالي الوارد</div><div class="card-value">' + fmtQty(totalIn) + '</div></div>' +
+    '<div class="card card-out"><div class="card-label">⬇️ إجمالي المنصرف</div><div class="card-value">' + fmtQty(totalOut) + '</div></div>' +
+    '<div class="card card-balance"><div class="card-label">💼 الرصيد النهائي</div><div class="card-value">' + fmtQty(finalBalance) + '</div></div>';
+  
+  window.lastReportData = {
+    itemName: itemName,
+    itemUnit: unitName,
+    locationName: locationName,
+    dFrom: dFrom,
+    dTo: dTo,
+    openingBalance: ob,
+    movements: inPeriod,
+    totalIn: totalIn,
+    totalOut: totalOut,
+    finalBalance: finalBalance
+  };
+  
+  var h = '<table id="reportTable"><thead><tr>';
+  h += '<th>#</th><th>التاريخ</th><th>رقم السند</th><th>نوع السند</th><th>جهة التوريد / الصرف</th>';
+  if(!locationKey) h += '<th>المخزن</th>';
+  h += '<th>وارد</th><th>منصرف</th><th>الرصيد</th></tr></thead><tbody>';
+  
+  // ✅ صف الرصيد الافتتاحي يظهر دائمًا إذا كان > 0 (حتى لو لم يحدد المستخدم تاريخ بداية)
+  if(ob !== 0){
+    h += '<tr class="opening-row"><td>-</td><td>' + (dFrom || '-') + '</td><td colspan="' + (locationKey?3:4) + '">📥 رصيد افتتاحي</td>';
+    h += '<td class="num">' + (ob>0?fmtQty(ob):'-') + '</td>';
+    h += '<td class="num">' + (ob<0?fmtQty(-ob):'-') + '</td>';
+    h += '<td class="num balance">' + fmtQty(ob) + '</td></tr>';
+  }
+  
+  if(inPeriod.length === 0){
+    h += '<tr><td colspan="' + (locationKey?8:9) + '" style="text-align:center; padding:30px;">لا توجد حركات في الفترة المحددة</td></tr>';
+  }
+  
+  var rb = ob, cnt = 1;
+  inPeriod.forEach(function(m){
+    rb += (m.qtyIn - m.qtyOut);
+    var rowClass = '';
+    if(m.kind === 'transferOut') rowClass = 'transfer-out';
+    if(m.kind === 'transferIn') rowClass = 'transfer-in';
+    
+    h += '<tr class="' + rowClass + '">';
+    h += '<td>' + (cnt++) + '</td>';
+    h += '<td>' + m.date + '</td>';
+    h += '<td>' + escapeHtml(m.ref) + '</td>';
+    h += '<td><span class="' + m.typeClass + '">' + m.type + '</span></td>';
+    h += '<td>' + escapeHtml(m.party) + '</td>';
+    if(!locationKey) h += '<td>' + escapeHtml(m.locationName) + '</td>';
+    h += '<td class="num in">' + (m.qtyIn > 0 ? fmtQty(m.qtyIn) : '-') + '</td>';
+    h += '<td class="num out">' + (m.qtyOut > 0 ? fmtQty(m.qtyOut) : '-') + '</td>';
+    h += '<td class="num balance">' + fmtQty(rb) + '</td>';
+    h += '</tr>';
+  });
+  
+  h += '<tr style="background:#8b5cf6;color:white;font-weight:bold;">';
+  h += '<td colspan="' + (locationKey?5:6) + '" style="padding:14px 10px;">الإجماليات</td>';
+  h += '<td class="num">' + fmtQty(totalIn) + '</td>';
+  h += '<td class="num">' + fmtQty(totalOut) + '</td>';
+  h += '<td class="num">' + fmtQty(finalBalance) + '</td>';
+  h += '</tr>';
+  
+  h += '</tbody></table>';
+  document.getElementById('reportContainer').innerHTML = h;
+}
+
+function exportExcel(){
+  if(!window.lastReportData){alert('قم بعرض التقرير أولاً'); return;}
+  var data = window.lastReportData;
+  
+  var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="UTF-8"><style>';
+  html += 'table{border-collapse:collapse;font-family:Arial;direction:rtl;font-size:11px;}';
+  html += 'th{background:#8b5cf6;color:white;padding:8px 5px;border:1px solid #333;text-align:center;font-weight:bold;}';
+  html += 'td{padding:5px;border:1px solid #ccc;vertical-align:middle;}';
+  html += '.num{mso-number-format:"#,##0.###";text-align:left;}';
+  html += '.center{text-align:center;}';
+  html += '.header{background:#ede9fe;font-weight:bold;font-size:14px;text-align:center;}';
+  html += '.opening{background:#fef3c7;font-weight:bold;}';
+  html += '.total{background:#8b5cf6;color:white;font-weight:bold;}';
+  html += '.balance-col{background:#f8fafc;font-weight:bold;}';
+  html += '</style></head><body><table border="1">';
+  
+  html += '<tr class="header"><td colspan="9">تقرير حركة الصنف: ' + escapeHtml(data.itemName) + '</td></tr>';
+  html += '<tr class="header"><td colspan="9">المخزن: ' + escapeHtml(data.locationName) + ' | الفترة: ' + (data.dFrom||'البداية') + ' إلى ' + (data.dTo||'اليوم') + '</td></tr>';
+  
+  html += '<tr><th>المسلسل</th><th>التاريخ</th><th>رقم السند</th><th>نوع السند</th><th>جهة التوريد / الصرف</th><th>المخزن</th><th>وارد</th><th>منصرف</th><th>الرصيد</th></tr>';
+  
+  if(data.openingBalance !== 0){
+    html += '<tr class="opening">';
+    html += '<td class="center">-</td><td class="center">' + (data.dFrom||'-') + '</td><td class="center">-</td>';
+    html += '<td>رصيد افتتاحي</td><td>-</td><td>-</td>';
+    html += '<td class="num">' + (data.openingBalance > 0 ? data.openingBalance : '') + '</td>';
+    html += '<td class="num">' + (data.openingBalance < 0 ? -data.openingBalance : '') + '</td>';
+    html += '<td class="num balance-col">' + data.openingBalance + '</td></tr>';
+  }
+  
+  var rb = data.openingBalance;
+  data.movements.forEach(function(m, idx){
+    rb += (m.qtyIn - m.qtyOut);
+    html += '<tr>';
+    html += '<td class="center">' + (idx + 1) + '</td>';
+    html += '<td class="center">' + escapeHtml(m.date) + '</td>';
+    html += '<td class="center">' + escapeHtml(m.ref) + '</td>';
+    html += '<td>' + escapeHtml(m.type) + '</td>';
+    html += '<td>' + escapeHtml(m.party) + '</td>';
+    html += '<td>' + escapeHtml(m.locationName) + '</td>';
+    html += '<td class="num">' + (m.qtyIn > 0 ? m.qtyIn : '') + '</td>';
+    html += '<td class="num">' + (m.qtyOut > 0 ? m.qtyOut : '') + '</td>';
+    html += '<td class="num balance-col">' + rb + '</td>';
+    html += '</tr>';
+  });
+  
+  html += '<tr class="total"><td colspan="6" class="center">الإجماليات</td>';
+  html += '<td class="num">' + data.totalIn + '</td>';
+  html += '<td class="num">' + data.totalOut + '</td>';
+  html += '<td class="num">' + data.finalBalance + '</td></tr>';
+  
+  html += '</table></body></html>';
+  
+  var blob = new Blob(['\uFEFF' + html], {type:'application/vnd.ms-excel;charset=utf-8'});
+  var link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'حركة_الصنف_' + data.itemName.substring(0,30) + '_' + new Date().toISOString().split('T')[0] + '.xls';
+  link.click();
+}
+
+function exportPdf(){
+  if(!window.lastReportData){alert('قم بعرض التقرير أولاً'); return;}
+  if(typeof html2pdf === 'undefined'){alert('مكتبة PDF لم تُحمَّل بعد.'); return;}
+  
+  var data = window.lastReportData;
+  var PAGE_WIDTH = 1400;
+  
+  var pdfContainer = document.createElement('div');
+  pdfContainer.style.cssText = 'position: fixed; top: 0; left: 0; width: ' + PAGE_WIDTH + 'px; background: white; z-index: -1; opacity: 0;';
+  
+  var pdfHtml = '<div style="font-family: Tahoma, Arial, sans-serif; direction: rtl; padding: 20px; background: white; width: ' + (PAGE_WIDTH - 40) + 'px; box-sizing: border-box;">';
+  
+  pdfHtml += '<div style="text-align: center; margin-bottom: 15px;">';
+  pdfHtml += '<h2 style="color: #6d28d9; margin: 5px 0; font-size: 22px;">تقرير حركة الصنف</h2>';
+  pdfHtml += '<h3 style="color: #8b5cf6; margin: 5px 0; font-size: 18px;">' + escapeHtml(data.itemName) + '</h3>';
+  pdfHtml += '<p style="color: #64748b; margin: 5px 0; font-size: 13px;">المخزن: ' + escapeHtml(data.locationName) + ' | الفترة من: ' + (data.dFrom||'البداية') + ' إلى: ' + (data.dTo||'اليوم') + '</p>';
+  pdfHtml += '</div>';
+  
+  pdfHtml += '<table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 12px; table-layout: fixed;">';
+  pdfHtml += '<tr>';
+  pdfHtml += '<td style="background: #f59e0b; color: white; padding: 10px; text-align: center; border: 2px solid #fff;"><b>الرصيد الافتتاحي</b><br><span style="font-size: 16px;">' + fmtQty(data.openingBalance) + '</span></td>';
+  pdfHtml += '<td style="background: #10b981; color: white; padding: 10px; text-align: center; border: 2px solid #fff;"><b>إجمالي الوارد</b><br><span style="font-size: 16px;">' + fmtQty(data.totalIn) + '</span></td>';
+  pdfHtml += '<td style="background: #ef4444; color: white; padding: 10px; text-align: center; border: 2px solid #fff;"><b>إجمالي المنصرف</b><br><span style="font-size: 16px;">' + fmtQty(data.totalOut) + '</span></td>';
+  pdfHtml += '<td style="background: #8b5cf6; color: white; padding: 10px; text-align: center; border: 2px solid #fff;"><b>الرصيد النهائي</b><br><span style="font-size: 16px;">' + fmtQty(data.finalBalance) + '</span></td>';
+  pdfHtml += '</tr></table>';
+  
+  pdfHtml += '<table style="width: 100%; border-collapse: collapse; font-size: 11px; direction: rtl; table-layout: fixed;">';
+  pdfHtml += '<colgroup>';
+  pdfHtml += '<col style="width: 4%;"><col style="width: 9%;"><col style="width: 10%;"><col style="width: 15%;">';
+  pdfHtml += '<col style="width: 22%;"><col style="width: 12%;"><col style="width: 9%;"><col style="width: 9%;"><col style="width: 10%;">';
+  pdfHtml += '</colgroup>';
+  pdfHtml += '<thead><tr style="background: #8b5cf6; color: white;">';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">#</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">التاريخ</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">رقم السند</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">نوع السند</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">جهة التوريد / الصرف</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">المخزن</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">وارد</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">منصرف</th>';
+  pdfHtml += '<th style="padding: 8px 4px; border: 1px solid #6d28d9;">الرصيد</th>';
+  pdfHtml += '</tr></thead><tbody>';
+  
+  if(data.openingBalance !== 0){
+    pdfHtml += '<tr style="background: #fef3c7; font-weight: bold;">';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center;">-</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center;">' + (data.dFrom||'-') + '</td>';
+    pdfHtml += '<td colspan="4" style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center;">📥 رصيد افتتاحي</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: left; direction: ltr;">' + (data.openingBalance > 0 ? fmtQty(data.openingBalance) : '') + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: left; direction: ltr;">' + (data.openingBalance < 0 ? fmtQty(-data.openingBalance) : '') + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: left; direction: ltr; background: #f8fafc; font-weight: bold;">' + fmtQty(data.openingBalance) + '</td>';
+    pdfHtml += '</tr>';
+  }
+  
+  var rb = data.openingBalance;
+  data.movements.forEach(function(m, idx){
+    rb += (m.qtyIn - m.qtyOut);
+    pdfHtml += '<tr>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center;">' + (idx + 1) + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center;">' + escapeHtml(m.date) + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center;">' + escapeHtml(m.ref) + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: center; font-size: 10px;">' + escapeHtml(m.type) + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: right;">' + escapeHtml(m.party) + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: right;">' + escapeHtml(m.locationName) + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: left; direction: ltr; color: #16a34a; font-weight: bold;">' + (m.qtyIn > 0 ? fmtQty(m.qtyIn) : '') + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: left; direction: ltr; color: #dc2626; font-weight: bold;">' + (m.qtyOut > 0 ? fmtQty(m.qtyOut) : '') + '</td>';
+    pdfHtml += '<td style="padding: 5px 4px; border: 1px solid #cbd5e1; text-align: left; direction: ltr; background: #f8fafc; font-weight: bold;">' + fmtQty(rb) + '</td>';
+    pdfHtml += '</tr>';
+  });
+  
+  pdfHtml += '<tr style="background: #8b5cf6; color: white; font-weight: bold;">';
+  pdfHtml += '<td colspan="6" style="padding: 10px; border: 1px solid #6d28d9; text-align: center; font-size: 13px;">الإجماليات</td>';
+  pdfHtml += '<td style="padding: 10px; border: 1px solid #6d28d9; text-align: left; direction: ltr;">' + fmtQty(data.totalIn) + '</td>';
+  pdfHtml += '<td style="padding: 10px; border: 1px solid #6d28d9; text-align: left; direction: ltr;">' + fmtQty(data.totalOut) + '</td>';
+  pdfHtml += '<td style="padding: 10px; border: 1px solid #6d28d9; text-align: left; direction: ltr;">' + fmtQty(data.finalBalance) + '</td>';
+  pdfHtml += '</tr></tbody></table>';
+  
+  pdfHtml += '<div style="margin-top: 20px; text-align: center; color: #64748b; font-size: 11px;">';
+  pdfHtml += 'تم الإنشاء في: ' + new Date().toLocaleString('ar-EG');
+  pdfHtml += '</div></div>';
+  
+  pdfContainer.innerHTML = pdfHtml;
+  document.body.appendChild(pdfContainer);
+  
+  setStatus('🔄 جاري إنشاء PDF...', 'loading');
+  
+  var opt = {
+    margin: 5,
+    filename: 'حركة_الصنف_' + data.itemName.substring(0,30) + '_' + new Date().toISOString().split('T')[0] + '.pdf',
+    image: { type: 'jpeg', quality: 0.95 },
+    html2canvas: { scale: 1.5, useCORS: true, letterRendering: true, logging: false, backgroundColor: '#ffffff', width: PAGE_WIDTH, windowWidth: PAGE_WIDTH },
+    jsPDF: { unit: 'mm', format: 'a3', orientation: 'landscape', compress: true },
+    pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+  };
+  
+  setTimeout(function(){
+    html2pdf().set(opt).from(pdfContainer.firstChild).save().then(function(){
+      document.body.removeChild(pdfContainer);
+      setStatus('✅ تم تصدير PDF بنجاح', 'success');
+    }).catch(function(err){
+      if(document.body.contains(pdfContainer)) document.body.removeChild(pdfContainer);
+      setStatus('❌ فشل: ' + err.message, 'error');
+      console.error(err);
+    });
+  }, 200);
+}
+
+function init(){
+  var today = new Date(), ya = new Date();
+  ya.setFullYear(today.getFullYear() - 1);
+  document.getElementById('dateTo').value = today.toISOString().split('T')[0];
+  document.getElementById('dateFrom').value = ya.toISOString().split('T')[0];
+  
+  document.getElementById('btnLoad').addEventListener('click', buildReport);
+  document.getElementById('btnReload').addEventListener('click', loadAllData);
+  document.getElementById('btnPrint').addEventListener('click', function(){window.print();});
+  document.getElementById('btnPdf').addEventListener('click', exportPdf);
+  document.getElementById('btnExport').addEventListener('click', exportExcel);
+  document.getElementById('btnDebug').addEventListener('click', function(){
+    var d = document.getElementById('debug');
+    d.style.display = d.style.display === 'none' ? 'block' : 'none';
+  });
+  
+  var si = document.getElementById('itemSearch'), cb = document.getElementById('clearSearch');
+  si.addEventListener('input', function(){
+    cb.classList.toggle('show', si.value.length > 0);
+    populateItemSelect(si.value);
+  });
+  cb.addEventListener('click', function(){
+    si.value = '';
+    cb.classList.remove('show');
+    populateItemSelect('');
+    si.focus();
+  });
+  
+  loadAllData();
+}
+
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+</script>
+</body>
+</html>
