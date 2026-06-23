@@ -556,14 +556,7 @@ log('🔍 إشعار مدين #' + (d.item.reference || '?') +
     var hasOurItem = (cn.item.lines || []).some(function(l){ return l.item === itemKey; });
     if(!hasOurItem) return;
     
-    // ✅ إصلاح: فحص salesInventoryLocation أولاً ثم inventoryLocation
-    // الإشعارات الدائنة تخزن الموقع في salesInventoryLocation مثل فواتير البيع
-    var docLocation = cn.item.salesInventoryLocation || cn.item.inventoryLocation || null;
-    
-    log('🔍 إشعار دائن #' + (cn.item.reference || '?') + 
-        ' | inventoryLocation: ' + (cn.item.inventoryLocation || 'فارغ') +
-        ' | salesInventoryLocation: ' + (cn.item.salesInventoryLocation || 'فارغ') +
-        ' | docLocation المختار: ' + (docLocation || 'لا يوجد'));
+    var docLocation = cn.item.inventoryLocation || null;
     
     var partyName = '-';
     var partyIcon = '👤';
